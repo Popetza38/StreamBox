@@ -1,37 +1,46 @@
-export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  
-  if (req.method === 'OPTIONS') return res.status(200).end();
+import axios from 'axios'
 
-  const { url } = req.query;
-  if (!url) return res.status(400).json({ error: 'Missing url param' });
+export default async function handler(req, res) {
+  res.setHeader('Access-Control-Allow-Origin', '*')
+  if (req.method === 'OPTIONS') return res.status(200).end()
+
+  const videoUrl = req.query.url
+  if (!videoUrl) return res.status(400).send('Missing url')
+
+  const fullUrl = `https://${videoUrl}`
 
   try {
-    const fullUrl = `https://${url}`;
-    const response = await fetch(fullUrl);
-    const contentType = response.headers.get('content-type') || 'application/octet-stream';
-    
-    // If m3u8, rewrite URLs to go through proxy
-    if (url.includes('.m3u8')) {
-      let text = await response.text();
-      const baseUrl = url.substring(0, url.lastIndexOf('/') + 1);
-      
-      // Rewrite relative URLs to absolute proxy URLs
+    if (videoUrl.includes('.m3u8')) {
+      const response = await axios.get(fullUrl)
+      let text = response.data
+      const baseUrl = videoUrl.substring(0, videoUrl.lastIndexOf('/') + 1)
+
+      // Rewrite .ts segments
       text = text.replace(/^(?!#)(.+\.ts.*)$/gm, (match) => {
         if (match.startsWith('http')) {
-          return `/video?url=${encodeURIComponent(match.replace('https://', ''))}`;
+          return `/video?url=${encodeURIComponent(match.replace('https://', ''))}`
         }
-        return `/video?url=${encodeURIComponent(baseUrl + match)}`;
-      });
-      
-      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
-      return res.send(text);
+        return `/video?url=${encodeURIComponent(baseUrl + match)}`
+      })
+
+      // Rewrite sub-manifests
+      text = text.replace(/^(?!#)(.+\.m3u8.*)$/gm, (match) => {
+        if (match.startsWith('http')) {
+          return `/video?url=${encodeURIComponent(match.replace('https://', ''))}`
+        }
+        return `/video?url=${encodeURIComponent(baseUrl + match)}`
+      })
+
+      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl')
+      res.setHeader('Cache-Control', 'public, max-age=300')
+      return res.send(text)
     }
-    
-    res.setHeader('Content-Type', contentType);
-    const buffer = await response.arrayBuffer();
-    res.send(Buffer.from(buffer));
+
+    const response = await axios.get(fullUrl, { responseType: 'stream' })
+    res.setHeader('Content-Type', response.headers['content-type'])
+    res.setHeader('Cache-Control', 'public, max-age=3600')
+    response.data.pipe(res)
   } catch (err) {
-    res.status(500).json({ error: 'Video proxy error' });
+    res.status(500).send('Video proxy error')
   }
 }

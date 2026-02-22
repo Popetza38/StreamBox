@@ -1,5 +1,20 @@
 {
   "rewrites": [
-    { "source": "/video", "destination": "/api/video" }
+    {
+      "source": "/api/dramabox/:path*",
+      "destination": "/api/proxy"
+    },
+    {
+      "source": "/api/:path*",
+      "destination": "/api/proxy"
+    },
+    {
+      "source": "/video",
+      "destination": "/api/video"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
   ]
 }
